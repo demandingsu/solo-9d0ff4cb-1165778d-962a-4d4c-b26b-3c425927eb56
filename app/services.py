@@ -165,3 +165,80 @@ def render_crop_image(image_id: str,
     path = crop_path(crop_id)
     cropped.save(path, format="PNG")
     return crop_id, path
+
+
+# ---------------------------------------------------------------------------
+# 反查：拿一张裁图（或其矩形片段）按原图编号找出它来自哪张裁图
+# ---------------------------------------------------------------------------
+
+# 每张裁图最多记录这么多处命中：判定“唯一 / 多处”只需知道是否达到 2 处，
+# 提前截断可避免纯色裁图上无意义的全图枚举。
+MATCH_POSITION_LIMIT = 2
+
+
+def decode_png_rgba(raw: bytes) -> tuple[int, int, bytes]:
+    """按 PNG 解码为 RGBA 像素，返回 (宽, 高, 紧凑字节)。
+
+    统一转 RGBA 后再取 tobytes()，保证与裁图文件解码后的像素字节一一对应。
+    """
+    import io
+
+    with Image.open(io.BytesIO(raw)) as im:
+        im.load()
+        rgba = im.convert("RGBA")
+        return rgba.width, rgba.height, rgba.tobytes()
+
+
+def load_crop_rgba(path: Path) -> tuple[int, int, bytes]:
+    """读取一张已提交裁图的解码后 RGBA 像素（宽, 高, 字节）。"""
+    with Image.open(path) as im:
+        im.load()
+        rgba = im.convert("RGBA")
+        return rgba.width, rgba.height, rgba.tobytes()
+
+
+def find_fragment_positions(crop_w: int, crop_h: int, crop_bytes: bytes,
+                            frag_w: int, frag_h: int, frag_bytes: bytes,
+                            limit: int = MATCH_POSITION_LIMIT) -> list[tuple[int, int]]:
+    """在裁图像素中精确查找片段左上角的所有位置（像素坐标）。
+
+    纯字节比较：先把片段首行当成 needle 在裁图每一行里找候选，再逐行核对剩余部分，
+    因此完全按解码后的 RGBA 像素做精确匹配，不做任何容差或缩放。
+    找到 `limit` 处即停止（判定多处命中足够）。
+    """
+    if frag_w > crop_w or frag_h > crop_h:
+        return []
+
+    stride = crop_w * 4
+    fstride = frag_w * 4
+    first_row = frag_bytes[:fstride]
+    positions: list[tuple[int, int]] = []
+
+    for y in range(crop_h - frag_h + 1):
+        row_start = y * stride
+        row = crop_bytes[row_start:row_start + stride]
+        search_from = 0
+        while True:
+            byte_x = row.find(first_row, search_from)
+            if byte_x < 0:
+                break
+            search_from = byte_x + 1
+            if byte_x % 4 != 0:  # 必须落在像素边界上
+                continue
+            x = byte_x // 4
+            if x > crop_w - frag_w:
+                continue
+            if frag_h > 1:
+                matched = True
+                for dy in range(1, frag_h):
+                    c_off = (y + dy) * stride + byte_x
+                    f_off = dy * fstride
+                    if crop_bytes[c_off:c_off + fstride] != frag_bytes[f_off:f_off + fstride]:
+                        matched = False
+                        break
+                if not matched:
+                    continue
+            positions.append((x, y))
+            if len(positions) >= limit:
+                return positions
+    return positions

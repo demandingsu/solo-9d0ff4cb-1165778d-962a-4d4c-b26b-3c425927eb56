@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from .database import init_db
-from .routers import crops, images, occlusions
+from .routers import crops, images, lookup, occlusions
 
 
 @asynccontextmanager
@@ -27,7 +27,10 @@ app = FastAPI(
         "上传 PNG 合照 → 按**原图像素坐标**画不透明遮挡框盖住人脸 → "
         "提交裁切框与输出尺寸生成横幅/缩略图 PNG。"
         "补画遮挡框后，凡裁入了新框中**原先没盖住像素**的旧裁图，下载链接自动停用（410），"
-        "其余旧图照常下载。"
+        "其余旧图照常下载。\n\n"
+        "另外提供按原图编号的**反查**接口：上传整张裁图或其中的矩形片段，"
+        "按解码后的 RGBA 像素在其全部裁图（含已停用）中精确比对，"
+        "唯一命中时给出裁图编号、命中区域在裁图中的左上角像素坐标与链接状态。"
     ),
     lifespan=lifespan,
 )
@@ -35,6 +38,7 @@ app = FastAPI(
 app.include_router(images.router)
 app.include_router(occlusions.router)
 app.include_router(crops.router)
+app.include_router(lookup.router)
 
 
 @app.get("/", tags=["meta"], summary="服务信息")

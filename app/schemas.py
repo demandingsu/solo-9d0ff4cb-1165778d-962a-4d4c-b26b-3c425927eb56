@@ -1,4 +1,6 @@
 """Pydantic 请求与响应模型（坐标全部基于原图像素）。"""
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -67,3 +69,26 @@ class CropListItem(BaseModel):
     deactivate_reason: str | None
     created_at: str
     download_url: str
+
+
+class CropMatchOut(BaseModel):
+    """按原图反查裁图的命中结果：唯一命中 / 多处命中 / 未找到。"""
+
+    image_id: str = Field(..., description="被反查的原图 id")
+    status: Literal["unique", "ambiguous", "not_found"] = Field(
+        ..., description="unique=唯一命中；ambiguous=同图多处或多图命中，无法唯一定位；not_found=未找到"
+    )
+    crop_id: str | None = Field(None, description="status=unique 时命中的裁图 id")
+    offset_x: int | None = Field(
+        None, description="status=unique 时，片段左上角在裁图中的像素坐标 X（整张裁图命中为 0）"
+    )
+    offset_y: int | None = Field(
+        None, description="status=unique 时，片段左上角在裁图中的像素坐标 Y（整张裁图命中为 0）"
+    )
+    link_status: Literal["active", "inactive"] | None = Field(
+        None, description="status=unique 时该裁图下载链接状态：active 可下载，inactive 已停用（410）"
+    )
+    candidates: list[str] = Field(
+        default_factory=list, description="status=ambiguous 时所有命中的裁图 id（按创建时间、登记顺序）"
+    )
+    message: str = Field(..., description="人读结论")
